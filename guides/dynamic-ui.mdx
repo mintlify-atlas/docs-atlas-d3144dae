@@ -1,0 +1,174 @@
+---
+title: "Dynamic UI: show(), switch(), and indexes()"
+description: "Build reactive UIs that create and destroy instance subtrees on demand using Vide's dynamic scope functions: show(), switch(), and indexes()."
+---
+
+Static UI is easy — you create instances once and leave them. Dynamic UI is harder: you need to create new instances when data appears, destroy them when data disappears, and keep everything in sync without memory leaks. Vide's **dynamic scope functions** handle this for you. They create and destroy scopes in response to source updates, and return a source you can place as a child in any `create()` call.
+
+## Toggling UI with `show()`
+
+`show()` is the simplest dynamic scope function. It creates a component when an input source is truthy, and destroys it when the source becomes falsy:
+
+```luau
+local source = vide.source
+local create = vide.create
+local show = vide.show
+local root = vide.root
+
+function Button(props: { Text: string, Activated: () -> () })
+    return create "TextButton" {
+        Text = props.Text,
+        Activated = props.Activated
+    }
+end
+
+function Menu()
+    return create "TextLabel" {
+        Text = "This is a menu"
+    }
+end
+
+function App()
+    local toggled = source(false)
+
+    return create "ScreenGui" {
+        Button {
+            Text = "Toggle Menu",
+            Activated = function()
+                toggled(not toggled())
+            end
+        },
+
+        show(toggled, Menu)
+    }
+end
+
+root(function()
+    App().Parent = game.StarterGui
+end)
+```
+
+When `toggled` is `false`, no `Menu` instance exists. When `toggled` becomes `true`, Vide calls `Menu` in a new stable scope and parents the result. When `toggled` goes back to `false`, the scope is destroyed and the instance is unparented.
+
+## Selecting UI with `switch()`
+
+`switch()` maps a source value to one of several components. Only the component matching the current value is alive at any given time:
+
+```luau
+local page = vide.source("home")
+
+create "ScreenGui" {
+    switch(page) {
+        home  = function() return create "Frame" { -- home UI } end,
+        settings = function() return create "Frame" { -- settings UI } end,
+    }
+}
+```
+
+When `page` changes from `"home"` to `"settings"`, the home scope is destroyed and the settings scope is created. Switching back restores the home scope from scratch.
+
+## Lists with `indexes()`
+
+`indexes()` creates one component per index in a table source. It tracks the indexes across updates and only destroys and recreates components when indexes are added or removed — existing components are left alone:
+
+```luau
+local source = vide.source
+local create = vide.create
+local indexes = vide.indexes
+local root = vide.root
+
+local function Todo(props: {
+    Text: () -> string,
+    Position: number,
+    Activated: () -> ()
+})
+    return create "TextButton" {
+        Text = function() return props.Position .. ": " .. props.Text() end,
+        LayoutOrder = props.Position,
+        Activated = props.Activated
+    }
+end
+
+local function TodoList(props: { List: () -> { string } })
+    return create "Frame" {
+        create "UIListLayout" {},
+
+        indexes(props.List, function(text, i)
+            return Todo {
+                Text = text,
+                Position = i,
+                Activated = function()
+                    local list = props.List()
+                    table.remove(list, i)
+                    props.List(list)
+                end
+            }
+        end)
+    }
+end
+
+function App()
+    local list = source {
+        "finish the crash course",
+        "star Vide's GitHub"
+    }
+
+    return create "ScreenGui" {
+        TodoList { List = list },
+    }
+end
+
+root(function()
+    App().Parent = game.StarterGui
+end)
+```
+
+The callback passed to `indexes()` receives a source for the value at that index and the index itself. Each callback runs in its own independent stable scope, so each `Todo` component manages its own reactive state without interfering with others.
+
+<Note>
+  When you mutate a table held in a source, you must set the source again to trigger updates. Mutating the table in place does not notify dependents:
+
+  ```luau
+  local src = source { 1, 2 }
+  local data = src()
+  table.insert(data, 3) -- no effects will run
+  src(data)             -- effects will run
+  ```
+</Note>
+
+## Delayed destruction
+
+All dynamic scope functions support a delay before the scope is destroyed. This lets you play an exit animation before the UI is removed from the tree.
+
+The component callback receives a `present` source (a `() -> boolean`) that goes `false` as soon as the condition is no longer met, giving you time to animate:
+
+```luau
+local toggled = source(true)
+
+create "ScreenGui" {
+    show(toggled, function(_, present)
+        return Menu { Visible = present }, 3 -- 3 seconds to finish exit animation
+    end)
+}
+
+toggled(false)
+-- `present` becomes false immediately — start your animation
+-- after 3 seconds, the scope is destroyed
+```
+
+If `toggled` returns to `true` before the 3-second delay expires, the timer is cancelled and the scope is kept alive.
+
+<Tip>
+  Use the `present` source to drive a spring or tween that animates opacity or position on enter and exit. Give the delay enough time for the animation to complete.
+</Tip>
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Cleanup" icon="trash" href="/guides/cleanup">
+    Register teardown callbacks that run when a dynamic scope is destroyed.
+  </Card>
+  <Card title="Actions" icon="wand-magic-sparkles" href="/guides/actions">
+    Run imperative code on instances at creation time using action().
+  </Card>
+</CardGroup>

@@ -1,0 +1,231 @@
+---
+title: "Using Vide with TypeScript and roblox-ts"
+description: "Set up Vide with roblox-ts to write fully-typed reactive UI using JSX, including Show, Switch/Case, For, Index, and Provider components."
+---
+
+Vide has first-class TypeScript support through [roblox-ts](https://roblox-ts.com/). You can write reactive Roblox UI entirely in TypeScript with JSX syntax, full type inference on instance properties and events, and JSX-specific components for conditional rendering and list rendering.
+
+<Note>
+Vide JSX requires **roblox-ts version 3.0 or higher**. Update with `npm install -D roblox-ts@latest`.
+</Note>
+
+## JSX configuration
+
+Add the following compiler options to your `tsconfig.json`:
+
+```json
+{
+  "compilerOptions": {
+    "jsx": "react",
+    "jsxFactory": "Vide.jsx",
+    "jsxFragmentFactory": "Vide.Fragment"
+  }
+}
+```
+
+This tells the TypeScript compiler to transform JSX expressions using Vide's runtime instead of React's.
+
+## Basic component
+
+The Luau and TypeScript APIs are equivalent. Here is the same `Counter` component in both languages:
+
+<Tabs>
+  <Tab title="TypeScript (JSX)">
+    ```tsx
+    import Vide, { source } from "@rbxts/vide";
+
+    function Counter() {
+        const count = source(0);
+
+        return (
+            <textbutton
+                Text={() => `count: ${count()}`}
+                TextChanged={(text) => print(text)}
+                Activated={() => count(count() + 1)}
+            />
+        );
+    }
+    ```
+  </Tab>
+  <Tab title="Luau">
+    ```luau
+    local create = vide.create
+    local source = vide.source
+
+    local function Counter()
+        local count = source(0)
+
+        return create "TextButton" {
+            Text = function()
+                return "count: " .. count()
+            end,
+
+            Activated = function()
+                count(count() + 1)
+            end
+        }
+    end
+    ```
+  </Tab>
+</Tabs>
+
+Roblox instance class names are lowercased in JSX (e.g. `<textbutton>`, `<frame>`, `<textlabel>`). All writable instance properties accept either a static value or a reactive source function.
+
+## The `action` prop
+
+Use the `action` prop to run custom logic on an instance when it is first created. This is equivalent to calling `action()` in Luau.
+
+```tsx
+<textbutton
+    Text="Click me"
+    action={(instance) => {
+        print("created:", instance);
+    }}
+/>
+```
+
+## JSX components
+
+Vide provides a set of JSX components that correspond to its Luau control-flow functions. These replace manual calls to `show()`, `match()`, `values()`, and `indexes()`.
+
+### `<Show>`
+
+Conditionally renders its children when the `when` prop is truthy.
+
+```tsx
+const visible = source(true);
+
+<Show when={visible}>
+    {() => <textbutton Text="Hello, world!" />}
+</Show>
+```
+
+The children are a function so that their scope is only created when the condition becomes true. An optional `fallback` prop renders when the condition is falsy:
+
+```tsx
+<Show when={visible} fallback={() => <textlabel Text="Hidden" />}>
+    {() => <textbutton Text="Visible" />}
+</Show>
+```
+
+### `<Switch>` / `<Case>`
+
+Renders the `<Case>` whose `match` prop equals the current value of `condition`.
+
+```tsx
+const state = source<"loading" | "error" | "success">("loading");
+
+<Switch condition={state}>
+    <Case match="loading">{() => <textlabel Text="Loading..." />}</Case>
+    <Case match="error">{() => <textlabel Text="Something went wrong" />}</Case>
+    <Case match="success">{() => <textlabel Text="Done!" />}</Case>
+</Switch>
+```
+
+<Note>
+`switch` is a reserved keyword in TypeScript, so Vide exposes the underlying `switch()` function under the alias `match()` for use outside of JSX. Inside JSX, use the `<Switch>` component.
+</Note>
+
+### `<For>`
+
+Maps each **value** in a table source to a component. Rendered nodes are keyed by value identity — if a value moves to a different index, its node is not recreated.
+
+```tsx
+const items = source(["a", "b", "c"]);
+
+<For each={items}>
+    {(item: string, index: () => number) => (
+        <textbutton Text={item} />
+    )}
+</For>
+```
+
+- `item` is the value — static, because the scope is keyed to it.
+- `index` is a reactive source returning the current position of the item.
+
+Use `<For>` when your list contains reference-stable objects (such as data models) and you want their UI to persist across reorders.
+
+### `<Index>`
+
+Maps each **index** in a table source to a component. Rendered nodes are keyed by index — if a value at an index changes, the existing node is updated via a reactive source rather than recreated.
+
+```tsx
+const items = source(["a", "b", "c"]);
+
+<Index each={items}>
+    {(item: () => string, index: number) => (
+        <textbutton Text={() => item()} />
+    )}
+</Index>
+```
+
+- `item` is a reactive source — the same scope is reused when the value at this index changes.
+- `index` is a static number, because the scope is keyed to it.
+
+Use `<Index>` when your list is positionally stable (e.g. an array that gets its values swapped in place) and you prefer updating in-place over creating new scopes.
+
+### `<Provider>`
+
+Makes a context value available to all descendants. This is syntax sugar for calling the context function with a value and a component callback.
+
+```tsx
+const theme = context("light");
+
+<Provider context={theme} value="dark">
+    {() => {
+        const current = theme(); // "dark"
+        return <textlabel Text={current} />;
+    }}
+</Provider>
+```
+
+<Note>
+Read a context value at the **top level** of a component function, not inside an `effect` or on a new thread. Reading inside an effect or thread returns the default value because the context lookup is synchronous and scope-based.
+</Note>
+
+## TypeScript types
+
+The following types are exported from the `@rbxts/vide` package:
+
+| Type | Definition | Description |
+|---|---|---|
+| `Source<T>` | `(value?: T) => T` | A reactive state container. Call with no args to read, call with a value to write. |
+| `Derivable<T>` | `T \| (() => T)` | A value that can be either static or a reactive source function. Use this for component props that accept both. |
+| `Component<Props>` | `(props: Props) => Node` | A function component. `Props` defaults to `{}`. |
+| `PropsWithChildren<Props>` | `Props & { children?: Node }` | Extends a props type with an optional `children` field. |
+| `Action<T>` | `{ priority: number; callback: (instance: T) => void }` | The object returned by `action()` or created via the `action` prop. |
+| `Animatable` | `number \| CFrame \| Color3 \| ...` | Union of types that can be passed to `spring()`. |
+| `Disposable` | `Cleanup \| Instance \| RBXScriptConnection \| ...` | Any value accepted by `cleanup()`. |
+
+### Example: typed component props
+
+```tsx
+import Vide, { Source, Derivable, Component } from "@rbxts/vide";
+
+interface ButtonProps {
+    text: Derivable<string>;
+    disabled?: Derivable<boolean>;
+    onActivated: () => void;
+}
+
+const Button: Component<ButtonProps> = ({ text, disabled, onActivated }) => (
+    <textbutton
+        Text={() => Vide.read(text)}
+        Active={() => !Vide.read(disabled ?? false)}
+        Activated={onActivated}
+    />
+);
+```
+
+`Derivable<T>` lets callers pass either a plain value or a reactive source, and `Vide.read()` unwraps either transparently.
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Reactive graph" icon="diagram-project" href="/concepts/reactive-graph">
+    Understand how sources, effects, and scopes form Vide's reactive graph.
+  </Card>
+  <Card title="Strict mode" icon="shield-check" href="/concepts/strict-mode">
+    Catch reactive graph mistakes early with Vide's built-in development safety checks.
+  </Card>
+</CardGroup>

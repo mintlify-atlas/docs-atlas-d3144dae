@@ -1,0 +1,133 @@
+---
+title: "Actions: Imperative Instance Setup in Vide"
+description: "Use Vide's action() to run imperative callbacks on instances at creation time, and compose reusable actions like changed() for property change listeners."
+---
+
+Most of the time, Vide's declarative property system is all you need. But occasionally you need to run imperative code against an instance — read a property, set up a connection, or integrate with a system that expects a direct reference. **Actions** let you do this without stepping outside the `create()` call.
+
+## What is an action?
+
+An action is a special callback you pass in the property table of a `create()` call. When the instance is created, Vide calls the callback with the instance as its argument. This happens once, at creation time, inside the scope that created the instance.
+
+```luau
+local action = vide.action
+
+create "TextLabel" {
+    Text = "test",
+
+    action(function(instance)
+        print(instance.Text)
+    end)
+}
+
+-- will print "test"
+```
+
+The action receives the fully constructed instance — all properties have already been applied when the callback runs.
+
+## Reusable actions
+
+Actions are most useful when you wrap them in functions. This lets you define common patterns once and apply them anywhere:
+
+```luau
+local action = vide.action
+local source = vide.source
+local effect = vide.effect
+local cleanup = vide.cleanup
+
+local function changed(property: string, callback: (new: any) -> ())
+    return action(function(instance)
+        local connection = instance:GetPropertyChangedSignal(property):Connect(function()
+            callback(instance[property])
+        end)
+
+        cleanup(connection)
+    end)
+end
+
+local output = source ""
+
+local instance = create "TextBox" {
+    changed("Text", output)
+}
+
+effect(function()
+    print(output())
+end)
+
+instance.Text = "foo" -- "foo" will be printed by the effect
+```
+
+The `changed()` helper:
+
+1. Creates an action that connects to a property-changed signal.
+2. Calls the provided callback (in this case, the `output` source) with the new value whenever the property changes.
+3. Registers a `cleanup()` call to disconnect the connection when the owning scope is destroyed.
+
+This pattern is idiomatic Vide — actions create connections, and `cleanup()` ensures those connections are always cleaned up.
+
+## How actions work with properties
+
+Actions are placed in the property table alongside regular properties. Vide distinguishes them from normal values by their internal metatable. You can mix actions and properties freely:
+
+```luau
+create "Frame" {
+    Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1,
+
+    action(function(instance)
+        -- runs after Size and BackgroundTransparency are applied
+        print("frame created:", instance)
+    end)
+}
+```
+
+<Note>
+  An action callback runs once at instance creation inside the current scope. It does not rerun when sources change. If you need reactive behaviour, use an implicit property binding or an explicit `effect()` inside the action.
+</Note>
+
+## Action priority
+
+`action()` accepts an optional priority number. When multiple actions are applied to the same instance, they run in ascending priority order (lower numbers first, default is `1`). This lets you control the order of setup steps when composing multiple reusable actions:
+
+```luau
+action(function(instance)
+    -- runs first
+end, 0)
+
+action(function(instance)
+    -- runs second (default priority 1)
+end)
+```
+
+## Combining actions with reactive sources
+
+Actions are a natural place to bridge external, imperative APIs into Vide's reactive system. The `changed()` pattern shown above is a good example: it turns an external event (a Roblox property change signal) into a Vide source that any number of effects can subscribe to:
+
+```luau
+local output = source ""
+
+create "TextBox" {
+    changed("Text", output)
+}
+
+-- Anywhere else in the same scope:
+effect(function()
+    print("TextBox text is now:", output())
+end)
+```
+
+<Tip>
+  Always call `cleanup()` inside an action when you connect to events. Without it, the connection keeps a reference to the instance alive even after the scope is destroyed, causing a memory leak.
+</Tip>
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Cleanup" icon="trash" href="/guides/cleanup">
+    Register teardown callbacks so connections and resources are always freed.
+  </Card>
+  <Card title="Reactivity" icon="bolt" href="/guides/reactivity">
+    Revisit sources and derive() to understand the full reactive data model.
+  </Card>
+</CardGroup>

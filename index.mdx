@@ -1,97 +1,86 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Vide: Reactive Luau UI library for Roblox"
+description: "Vide is a fine-grained reactive UI library for Roblox, inspired by SolidJS. Build declarative, typesafe UI with sources, effects, and scopes."
 ---
 
-## Setting up
+Vide is a reactive Luau library for building UI in Roblox. Inspired by [SolidJS](https://www.solidjs.com/), Vide gives you fine-grained reactivity through **sources** and **effects** — state is tracked automatically, and only the parts of your UI that depend on changed data will update.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Get Started" icon="rocket" href="/introduction">
+    Learn what Vide is and why it makes building Roblox UI simpler and more predictable.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Installation" icon="download" href="/installation">
+    Add Vide to your project via Wally, pesde, or npm for roblox-ts.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Quickstart" icon="bolt" href="/quickstart">
+    Build your first reactive counter component in minutes with a working code example.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="code" href="/api/creation">
+    Browse the full public API — creation, reactivity, animation, and utilities.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Why Vide?
 
-Everything you need to create world-class documentation.
+Vide is designed around a few key principles that make UI code easier to reason about:
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={2}>
+  <Card title="Fine-grained reactivity" icon="bolt-lightning">
+    Sources and effects form a reactive graph. Only the exact UI properties that depend on changed data re-evaluate — no virtual DOM diffing.
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="Declarative syntax" icon="paintbrush">
+    Describe your UI structure with `create()` and reactive property bindings. The library handles keeping everything in sync.
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="Scope-based memory management" icon="shield">
+    Stable and reactive scopes automatically clean up effects, instances, and connections when they're no longer needed.
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
+  <Card title="Full type safety" icon="check">
+    Fully Luau-typecheckable. TypeScript users get JSX support and typed component props via roblox-ts.
   </Card>
-</Columns>
+</CardGroup>
 
-## Need inspiration?
+## A quick example
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+```luau
+local vide = require(path.to.vide)
+local create = vide.create
+local source = vide.source
+local mount = vide.mount
+
+local function Counter()
+    local count = source(0)
+
+    return create "TextButton" {
+        Text = function()
+            return "count: " .. count()
+        end,
+
+        Activated = function()
+            count(count() + 1)
+        end
+    }
+end
+
+local destroy = mount(Counter, game.Players.LocalPlayer.PlayerGui)
+```
+
+When `count` is updated, only the `Text` property re-evaluates. No framework overhead, no reconciliation — just precise reactive updates.
+
+## Crash course
+
+Work through the crash course to learn Vide from first principles:
+
+<Steps>
+  <Step title="Creating UI elements">
+    Learn how to use `create()` to build instances with properties and children. [Start here →](/guides/creation)
+  </Step>
+  <Step title="Understanding reactivity">
+    Discover sources, effects, and how reactive data flows through your UI. [Continue →](/guides/reactivity)
+  </Step>
+  <Step title="Dynamic UI patterns">
+    Use `show()`, `switch()`, `indexes()`, and `values()` to conditionally render and list UI. [Explore →](/guides/dynamic-ui)
+  </Step>
+  <Step title="Advanced concepts">
+    Understand the reactive graph, scopes, context, and strict mode. [Dive deeper →](/concepts/reactive-graph)
+  </Step>
+</Steps>

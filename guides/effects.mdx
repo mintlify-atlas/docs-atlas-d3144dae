@@ -1,0 +1,174 @@
+---
+title: "Effects and reactive property bindings in Vide"
+description: "Learn how effect() runs code in response to source changes, how untrack() prevents tracking, and how implicit effects keep instance properties in sync."
+---
+
+An effect is a function that Vide re-runs automatically whenever a source it reads changes. Effects are the bridge between reactive data and the real world — they update instance properties, make network calls, print debug output, or do anything else that needs to happen when state changes.
+
+## Creating an effect
+
+Use `effect()` to register a callback. Vide runs the callback immediately to discover which sources it reads, then re-runs it whenever any of those sources update:
+
+```luau
+local source = vide.source
+local effect = vide.effect
+
+local count = source(0)
+
+effect(function()
+    print("count: " .. count())
+end)
+
+-- "count: 0" printed
+count(1)
+-- "count: 1" printed
+```
+
+The effect reads `count()` inside its callback. From that moment, `count` is tracked — any update to `count` re-runs the effect.
+
+## Tracking through derived values
+
+Tracking is not limited to direct source reads. If a source is read anywhere in the call stack during the effect's execution, it is tracked. Derived functions work the same way:
+
+```luau
+local source = vide.source
+local effect = vide.effect
+
+local count = source(1)
+
+local doubled = function()
+    return count() * 2
+end
+
+effect(function()
+    print("doubled count: " .. doubled())
+end)
+
+-- "doubled count: 2" printed
+count(2)
+-- "doubled count: 4" printed
+```
+
+Even though `count` is read inside `doubled`, not directly inside the effect, it is still tracked. The effect re-runs whenever `count` changes.
+
+## Skipping tracking with `untrack()`
+
+Sometimes you need to read a source inside an effect without subscribing to its changes. Use `untrack()` to read a value without it being tracked:
+
+```luau
+local source = vide.source
+local effect = vide.effect
+local untrack = vide.untrack
+
+local a = source(0)
+local b = source(0)
+
+effect(function()
+    print(`a: {a()} b: {untrack(b)}`)
+end)
+
+a(1) -- prints "a: 1 b: 0"
+b(1) -- prints nothing
+a(2) -- prints "a: 2 b: 1"
+```
+
+The effect depends only on `a`. Changes to `b` do not re-run it, but when `a` changes, the effect reads the current value of `b` (via `untrack`) without subscribing.
+
+<Note>
+  If a source is updated with the same value it already holds, it will not re-run effects that depend on it.
+</Note>
+
+## Implicit effects for properties
+
+Manually creating an effect to update each property becomes tedious quickly. Vide lets you assign a **function** to any non-event property in a `create()` call. This implicitly creates an effect that keeps the property in sync:
+
+<Tabs>
+  <Tab title="Implicit effect">
+    ```luau
+    local create = vide.create
+    local source = vide.source
+
+    local function Counter()
+        local count = source(0)
+
+        return create "TextButton" {
+            Activated = function()
+                count(count() + 1)
+            end,
+
+            Text = function()
+                return "count: " .. count()
+            end
+        }
+    end
+    ```
+  </Tab>
+  <Tab title="Explicit effect">
+    ```luau
+    local create = vide.create
+    local source = vide.source
+    local effect = vide.effect
+
+    local function Counter()
+        local count = source(0)
+
+        local instance = create "TextButton" {
+            Activated = function()
+                count(count() + 1)
+            end
+        }
+
+        effect(function()
+            instance.Text = "count: " .. count()
+        end)
+
+        return instance
+    end
+    ```
+  </Tab>
+</Tabs>
+
+Both versions are equivalent. The implicit form is preferred because it keeps the reactive data and the property it drives in the same place, making the code easier to follow.
+
+## Implicit effects for children
+
+You can also pass a source as a child (at a numeric index). When the source updates, Vide automatically unparents removed instances and parents new ones:
+
+```luau
+local items = source {
+    create "TextLabel" { Text = "A" }
+}
+
+local function List(props: { children: () -> { Instance } })
+    return create "Frame" {
+        create "UIListLayout" {},
+        props.children
+    }
+end
+
+local list = List { children = items } -- creates a list with text label "A"
+
+items {
+    create "TextLabel" { Text = "B" },
+    create "TextLabel" { Text = "C" }
+}
+
+-- automatically unparents "A", and parents "B" and "C"
+```
+
+The source `items` holds an array of instances. Any time you update it, Vide reconciles the children of the `Frame` accordingly.
+
+<Tip>
+  Prefer implicit effects for property bindings. They are less code and keep the reactive relationship visible at the property level.
+</Tip>
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Scopes" icon="brackets-curly" href="/guides/scopes">
+    Learn how stable and reactive scopes govern effect lifetimes.
+  </Card>
+  <Card title="Cleanup" icon="trash" href="/guides/cleanup">
+    Queue teardown logic that runs when a scope is destroyed or re-runs.
+  </Card>
+</CardGroup>

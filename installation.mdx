@@ -1,0 +1,105 @@
+---
+title: "Install Vide via Wally, pesde, or npm (roblox-ts)"
+description: "Add Vide to your Roblox project using Wally, pesde, or npm for roblox-ts. Covers exact package names, versions, and tsconfig JSX setup."
+---
+
+Vide is available through three package managers. Choose the one that matches your project setup: **Wally** for most Luau projects, **pesde** as an alternative Luau package manager, or **npm** if you are using roblox-ts with TypeScript.
+
+## Install Vide
+
+<CodeGroup>
+
+```bash Wally
+# In your wally.toml [dependencies] section:
+# vide = "centau/vide@0.4.0"
+
+wally install
+```
+
+```bash pesde
+pesde add centau/vide@0.4.0
+```
+
+```bash npm (roblox-ts)
+npm install @rbxts/vide
+```
+
+</CodeGroup>
+
+### Wally
+
+Add the following to the `[dependencies]` section of your `wally.toml`:
+
+```toml wally.toml
+[dependencies]
+vide = "centau/vide@0.4.0"
+```
+
+Then run `wally install` to download the package into your project.
+
+### pesde
+
+Run the add command to register Vide as a dependency:
+
+```bash
+pesde add centau/vide@0.4.0
+```
+
+### npm (roblox-ts)
+
+Install the `@rbxts/vide` package from npm:
+
+```bash
+npm install @rbxts/vide
+```
+
+The current npm package version is `0.6.1`.
+
+<Note>
+  `@rbxts/vide` requires roblox-ts version 3.0 or higher. You can upgrade by running `npm install -D roblox-ts@latest`.
+</Note>
+
+## roblox-ts JSX configuration
+
+To use JSX syntax with Vide in a roblox-ts project, add the following compiler options to your `tsconfig.json`:
+
+```json tsconfig.json
+{
+  "compilerOptions": {
+    "jsx": "react",
+    "jsxFactory": "Vide.jsx",
+    "jsxFragmentFactory": "Vide.Fragment"
+  }
+}
+```
+
+These settings tell the TypeScript compiler to transform JSX into `Vide.jsx(...)` calls, which Vide's runtime understands.
+
+<Tip>
+  Once JSX is configured, you can use Vide's built-in JSX components: `<Show>`, `<Switch>`/`<Case>`, `<For>`, `<Index>`, and `<Provider>`. See [TypeScript](/concepts/typescript) for a full overview.
+</Tip>
+
+## Requiring Vide
+
+After installation, require Vide from wherever the package manager placed it in your project. The exact path depends on your Rojo project configuration:
+
+```luau
+local vide = require(path.to.vide)
+```
+
+For roblox-ts, import from the package name directly:
+
+```typescript
+import Vide, { source, create, mount } from "@rbxts/vide";
+```
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="bolt" href="/quickstart">
+    Build your first reactive counter component with step-by-step instructions.
+  </Card>
+  <Card title="Crash course" icon="book-open" href="/guides/creation">
+    Work through the full crash course to learn Vide from first principles.
+  </Card>
+</CardGroup>

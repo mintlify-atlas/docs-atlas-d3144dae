@@ -1,0 +1,134 @@
+---
+title: "Building reusable Vide UI components in Luau"
+description: "Discover how to structure Vide UI as composable Luau functions, pass properties through a props table, and combine components into larger interfaces."
+---
+
+In Vide, a component is simply a Luau function that creates and returns a piece of UI. There is no special syntax or decorator — just a function. This keeps components easy to write, easy to read, and easy to compose, since you can call them anywhere you would use a `create()` expression.
+
+## What a component looks like
+
+A component takes a single `props` table as its argument and returns one or more instances. The `props` table is how you pass data and callbacks down from a parent.
+
+```luau
+local create = vide.create
+
+local function Button(props: {
+    Position: UDim2,
+    Text: string,
+    Activated: () -> ()
+})
+    return create "TextButton" {
+        BackgroundColor3 = Color3.fromRGB(50, 50, 50),
+        TextColor3 = Color3.fromRGB(255, 255, 255),
+        Size = UDim2.fromOffset(200, 150),
+
+        Position = props.Position,
+        Text = props.Text,
+        Activated = props.Activated,
+
+        create "UICorner" {}
+    }
+end
+
+return Button
+```
+
+This `Button` component wraps a `TextButton` with a consistent style and exposes the properties that callers are allowed to customise. Any styling that should always be the same — like the background colour — is kept internal.
+
+## Composing components
+
+Because a component is just a function, you call it exactly the same way you pass a property table to `create()`. Luau lets you omit the parentheses when passing a table literal, so the call site looks consistent with the rest of your UI tree:
+
+<Tabs>
+  <Tab title="Menu.luau">
+    ```luau
+    local create = vide.create
+
+    local Button = require(Button)
+
+    local function Menu()
+        return create "ScreenGui" {
+            Button {
+                Position = UDim2.fromOffset(200, 200),
+                Text = "back",
+                Activated = function()
+                    print "go to previous page"
+                end
+            },
+
+            Button {
+                Position = UDim2.fromOffset(400, 200),
+                Text = "next",
+                Activated = function()
+                    print "go to next page"
+                end
+            }
+        }
+    end
+    ```
+  </Tab>
+  <Tab title="Button.luau">
+    ```luau
+    local create = vide.create
+
+    local function Button(props: {
+        Position: UDim2,
+        Text: string,
+        Activated: () -> ()
+    })
+        return create "TextButton" {
+            BackgroundColor3 = Color3.fromRGB(50, 50, 50),
+            TextColor3 = Color3.fromRGB(255, 255, 255),
+            Size = UDim2.fromOffset(200, 150),
+
+            Position = props.Position,
+            Text = props.Text,
+            Activated = props.Activated,
+
+            create "UICorner" {}
+        }
+    end
+
+    return Button
+    ```
+  </Tab>
+</Tabs>
+
+`Menu` uses two instances of `Button`, each with different positions, labels, and callbacks. Both share the visual style defined inside `Button` without either caller needing to know about it.
+
+## Rules for components
+
+<Steps>
+  <Step title="One props parameter">
+    Components take exactly one argument: a table. Luau's type system lets you annotate it precisely, so callers get autocomplete and type errors for free.
+  </Step>
+
+  <Step title="Return one or more instances">
+    A component must return the root instance (or a table of instances) it creates. The return value is what the caller places as a child in a parent instance.
+  </Step>
+
+  <Step title="Keep internal state internal">
+    Any source, effect, or helper value that only the component needs should be created inside the function. This keeps each instance of the component independent.
+  </Step>
+</Steps>
+
+<Tip>
+  Defining a type for `props` is not required but strongly recommended. It makes your component self-documenting and lets Luau catch mistakes at the call site.
+</Tip>
+
+## Component identity and instances
+
+Each call to a component function produces a completely independent set of instances and state. Calling `Button { ... }` twice creates two separate `TextButton` instances — they share no memory or state.
+
+This is different from frameworks that track component identity across renders. In Vide, components are called once to produce instances, and reactivity is handled by [sources and effects](/guides/reactivity) rather than re-running the component function.
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Reactivity" icon="bolt" href="/guides/reactivity">
+    Make your components respond to data changes with sources and derive().
+  </Card>
+  <Card title="Effects" icon="wand-magic-sparkles" href="/guides/effects">
+    Run side effects in response to source updates using effect().
+  </Card>
+</CardGroup>

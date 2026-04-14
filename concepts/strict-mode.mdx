@@ -1,0 +1,122 @@
+---
+title: "Strict mode: catch reactive mistakes in development"
+description: "Vide's strict mode runs scopes twice, validates correctness, and emits richer stack traces. Learn what it checks, how to enable it, and when to disable it."
+---
+
+Vide ships with a strict mode designed to catch reactive graph mistakes early. It runs reactive scopes more aggressively, validates correctness assumptions, and emits richer error traces — all things that would add unnecessary overhead in a production build.
+
+## Enabling strict mode
+
+Set `vide.strict` once, before creating any scopes, at the entry point of your UI:
+
+```luau
+local vide = require(path.to.vide)
+
+vide.strict = true
+```
+
+<Note>
+Strict mode is **automatically enabled** when Vide is first required and the script is not running at O2 optimization level (the default in Roblox Studio). Production builds in Roblox compile at O2, so strict mode is automatically disabled there unless you have manually set `vide.strict = true`.
+</Note>
+
+If you want to opt out of the automatic behavior during development:
+
+```luau
+vide.strict = false
+```
+
+## What strict mode does
+
+<AccordionGroup>
+  <Accordion title="1. Runs reactive scopes twice on each update" defaultOpen={true}>
+    Every `effect` and `derive` scope reruns **twice** each time a source it depends on changes. This makes it easy to spot impure computations or incomplete cleanup.
+
+    ```luau
+    local source = vide.source
+    local effect = vide.effect
+
+    vide.strict = true
+
+    local count = source(0)
+    local ran = 0
+
+    effect(function()
+        count()
+        ran += 1
+    end)
+
+    print(ran) -- 2
+    count(1)
+    print(ran) -- 4
+    ```
+
+    If your effect produces visible side-effects that only appear once per update in production, the doubled run in strict mode will expose them.
+  </Accordion>
+
+  <Accordion title="2. Throws on yields inside scopes">
+    Yielding (e.g. calling `task.wait()`) inside a reactive or stable scope can corrupt the reactive graph by suspending execution mid-update. Strict mode throws an error immediately when this is detected.
+
+    ```luau
+    vide.strict = true
+
+    effect(function()
+        task.wait(1) -- error: yield not allowed inside reactive scope
+    end)
+    ```
+  </Accordion>
+
+  <Accordion title="3. Checks indexes() and values() for primitive outputs">
+    `indexes()` and `values()` expect their transform callbacks to return instances or structured values, not raw primitives like strings or numbers. Returning a primitive is almost always a mistake. Strict mode warns when this occurs.
+  </Accordion>
+
+  <Accordion title="4. Checks values() for duplicate input values">
+    `values()` keys its internal scopes by value identity. If the same primitive value appears more than once in the input table, multiple transform scopes would be created for it, leading to undefined behavior. Strict mode catches duplicate values in the input.
+  </Accordion>
+
+  <Accordion title="5. Checks for duplicate nested properties">
+    When using `create()` or JSX, passing the same property key at the same nesting depth more than once is almost always a copy-paste error. Strict mode throws when duplicate property keys are detected.
+  </Accordion>
+
+  <Accordion title="6. Checks for destruction of an active scope">
+    Destroying a scope that is currently running (e.g. a scope destroying itself mid-execution) leads to unpredictable behavior. Strict mode detects and throws on this condition.
+  </Accordion>
+
+  <Accordion title="7. Better error reporting and stack traces">
+    Vide dedicates extra resources in strict mode to capture and emit accurate stack traces. This is especially useful when an error occurs inside an implicit effect created by a reactive property binding — without strict mode the trace can be difficult to interpret.
+  </Accordion>
+</AccordionGroup>
+
+## Recommended workflow
+
+<Tip>
+Enable strict mode during development and leave it at its default (auto-disabled at O2) for production. Because Roblox compiles production scripts at O2 by default, you typically do not need to set `vide.strict = false` manually.
+</Tip>
+
+A common pattern is to enable strict mode in a shared setup module:
+
+```luau
+-- ui/init.luau
+local vide = require(path.to.vide)
+
+-- Enable in Studio; production O2 disables automatically
+vide.strict = true
+
+return vide
+```
+
+Then require that module everywhere instead of requiring Vide directly, so the flag is set exactly once before any scopes are created.
+
+<Warning>
+Setting `vide.strict` after scopes have already been created may not retroactively apply all checks to those scopes. Always set it as early as possible.
+</Warning>
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Reactive graph" icon="diagram-project" href="/concepts/reactive-graph">
+    Understand how sources, effects, and scopes form Vide's reactive graph.
+  </Card>
+  <Card title="TypeScript" icon="code" href="/concepts/typescript">
+    Use Vide with roblox-ts and JSX for a typed, component-based workflow.
+  </Card>
+</CardGroup>

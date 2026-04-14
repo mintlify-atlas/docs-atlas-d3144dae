@@ -1,0 +1,230 @@
+---
+title: "Dynamic scopes: show, switch, indexes, values"
+description: "API reference for Vide's dynamic scope functions: show, switch, indexes, and values. Conditionally render components and map reactive table sources to UI."
+---
+
+Dynamic scopes are stable scopes that are created or destroyed in response to source updates. Instead of tearing down and rebuilding entire component trees when state changes, Vide's dynamic scope functions create exactly the scopes that are needed and destroy only those that are no longer needed. This makes conditional rendering and list rendering efficient by default.
+
+---
+
+## show
+
+Shows a component when a source is truthy, and optionally shows a fallback component when it is falsey.
+
+**Type**
+
+```luau
+function show<T>(source: () -> unknown, component: Constructor<T>): () -> T?
+function show<T, U>(source: () -> unknown, component: Constructor<T>, fallback: () -> U): () -> T | U
+
+type Constructor<T> = () -> (T, number?)
+```
+
+<ParamField path="source" type="() -> unknown">
+  A reactive source or derived function. When its value is truthy, `component` is shown; when falsey, `component`'s scope is destroyed.
+</ParamField>
+
+<ParamField path="component" type="() -> (T, number?)">
+  A constructor function run inside a stable scope when `source` is truthy. Returns the rendered value, and optionally a delay in seconds before the scope is destroyed.
+</ParamField>
+
+<ParamField path="fallback" type="() -> U">
+  An optional constructor function run when `source` is falsey.
+</ParamField>
+
+**Details**
+
+`show` creates a reactive scope internally to detect when `source` changes. When the source becomes truthy, `component` is run in a new stable scope. When it becomes falsey, that scope is destroyed. The function returns a source holding the currently shown component's return value, or `nil` when nothing is shown.
+
+<Note>
+  You can delay the destruction of the scope by returning a number of seconds as the second return value from the constructor. This is useful for playing an exit animation before the component is removed.
+</Note>
+
+---
+
+## switch
+
+Shows one component from a set of options based on the current value of a source.
+
+**Type**
+
+```luau
+function switch<K, V>(source: () -> K): (map: Map<K, Constructor<V>>): () -> V?
+
+type Constructor<T> = () -> (T, number?)
+```
+
+<ParamField path="source" type="() -> K">
+  A reactive source whose value is used as a key to look up a constructor in the map.
+</ParamField>
+
+<ParamField path="map" type="Map<K, Constructor<V>>">
+  A table mapping each possible source value to a constructor function. When the source updates, the matching constructor is run in a new stable scope. The previous scope is destroyed.
+</ParamField>
+
+**Details**
+
+`switch` is curried: call it with the source first to get a function that accepts the map. This allows the map to be written as a table literal directly after the source call. Returns a source holding the current component's return value, or `nil` when the source value has no matching entry.
+
+<Note>
+  Like `show`, constructors can return a delay in seconds as their second return value to postpone scope destruction.
+</Note>
+
+**Example**
+
+```luau
+local logged = source(false)
+
+local button = switch(logged) {
+    [true] = function()
+        return Button { Text = "Log out", Toggle = logged }
+    end,
+
+    [false] = function()
+        return Button { Text = "Log in", Toggle = logged }
+    end,
+}
+```
+
+---
+
+## indexes
+
+Maps each index in a reactive table source to a component. Returns a source holding an array of the rendered components.
+
+**Type**
+
+```luau
+function indexes<KI, VI, VO>(
+    source: () -> Map<KI, VI>,
+    constructor: (value: () -> VI, index: KI) -> (VO, number?)
+): Array<VO>
+```
+
+<ParamField path="source" type="() -> Map<KI, VI>">
+  A reactive source returning a table. Whenever the table updates, `indexes` reconciles the set of indexes.
+</ParamField>
+
+<ParamField path="constructor" type="(value: () -> VI, index: KI) -> (VO, number?)">
+  A function called once per index in a new stable scope. Receives a reactive source containing the index's current value, and the index itself as a static value. Returns the rendered component, and optionally a delay in seconds before the scope is destroyed.
+</ParamField>
+
+**Details**
+
+`indexes` creates a reactive scope internally to detect when the source table updates. When a new index appears, `constructor` is called in a new stable scope to produce a component that is cached for that index. When an index is removed, its stable scope is destroyed. When an existing index's value changes, `constructor` does not rerun — instead, the reactive source passed to `constructor` is updated with the new value, allowing the component to react through its own reactive bindings.
+
+<Note>
+  The constructor can return the number of seconds to delay scope destruction as its second return value. Use this to animate an item leaving the list before it is removed.
+</Note>
+
+**Example**
+
+```luau
+type Item = {
+    name: string,
+    icon: number
+}
+
+local items = source {} :: () -> Array<Item>
+
+local displays = indexes(items, function(item, i)
+    return ItemDisplay {
+        Name = function()
+            return i .. ": " .. item().name
+        end,
+
+        Image = function()
+            return "rbxassetid://" .. item().icon
+        end,
+    }
+end)
+```
+
+The `item` parameter is a reactive source. Reading `item()` inside a function passed to `create` creates a reactive binding, so the `Name` and `Image` properties update automatically when the item's data changes.
+
+---
+
+## values
+
+Maps each value in a reactive table source to a component. Returns a source holding an array of the rendered components.
+
+**Type**
+
+```luau
+function values<KI, VI, VO>(
+    source: () -> Map<KI, VI>,
+    constructor: (value: VI, index: () -> KI) -> (VO, number?)
+): Array<VO>
+```
+
+<ParamField path="source" type="() -> Map<KI, VI>">
+  A reactive source returning a table. Whenever the table updates, `values` reconciles the set of values.
+</ParamField>
+
+<ParamField path="constructor" type="(value: VI, index: () -> KI) -> (VO, number?)">
+  A function called once per value in a new stable scope. Receives the value itself as a static argument, and a reactive source containing the value's current index. Returns the rendered component, and optionally a delay in seconds before the scope is destroyed.
+</ParamField>
+
+**Details**
+
+`values` operates with the same idea as `indexes`, but tracks values instead of indexes. When a value is added to the table, `constructor` runs in a new stable scope. When a value is removed, that scope is destroyed. When the same value moves to a different index, `constructor` does not rerun — the reactive index source passed to `constructor` is updated instead.
+
+<Warning>
+  Having the same value appear multiple times in the source table can cause unexpected behavior. Strict mode includes checks to detect duplicate values.
+</Warning>
+
+<Note>
+  Constructors can return a delay in seconds as their second return value to postpone scope destruction, which is useful for animating list reordering.
+</Note>
+
+**Example**
+
+```luau
+type Item = {
+    name: string,
+    icon: number
+}
+
+local items = source {} :: () -> Array<Item>
+
+local displays = values(items, function(item, i)
+    return ItemDisplay {
+        Name = function()
+            return i() .. ": " .. item.name
+        end,
+
+        Image = "rbxassetid://" .. item.icon,
+    }
+end)
+```
+
+The `i` parameter is a reactive source. Because `item` is the value itself (not a reactive wrapper), properties that depend only on the item's data can be set as static values.
+
+### indexes vs values
+
+Use `values` when you have a fixed set of objects that can be rearranged in the source table. `values` maps a value to a UI element, so moving an object to a new position does not destroy and recreate its component — only its index source updates. Good use cases include:
+
+- A list of all players in a game.
+- An inventory of unique items.
+- Chat message history.
+- Toast notifications.
+
+Use `indexes` when your source table contains primitive values or when a stable identity per-slot matters more than per-value. `indexes` maps a table index to a UI element. Good use cases include:
+
+- A list of character or weapon stats keyed by stat name.
+
+In most cases, both functions produce the same visual result. The difference is performance: choosing the right one minimises property updates and re-renders. `values` is also the better choice when animating reordering, because the reactive index source can drive a position animation.
+
+---
+
+<CardGroup cols={3}>
+  <Card title="Element creation" icon="plus" href="/api/creation">
+    create, mount, action, and changed.
+  </Card>
+  <Card title="Reactivity core" icon="bolt" href="/api/reactivity-core">
+    root, source, effect, and derive.
+  </Card>
+  <Card title="Reactive graph" icon="diagram-project" href="/concepts/reactive-graph">
+    How scopes, sources, and effects connect.
+  </Card>
+</CardGroup>

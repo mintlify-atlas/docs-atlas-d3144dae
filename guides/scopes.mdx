@@ -1,0 +1,155 @@
+---
+title: "Scopes, root(), and Reactive Component Lifetimes"
+description: "Understand Vide's stable and reactive scope model, how root() creates the top-level owner, and how component effects are automatically cleaned up."
+---
+
+Every effect and derived source in Vide lives inside a **scope**. Scopes form the ownership hierarchy that makes cleanup automatic: when a scope is destroyed, all scopes created inside it are also destroyed, recursively. You rarely manage scopes directly — but understanding how they work is essential for knowing where effects can be created and why they stop running.
+
+## Two types of scope
+
+Vide has two kinds of scope:
+
+| Scope type | Created by | Tracks sources? | Can rerun? |
+|------------|------------|-----------------|------------|
+| Stable | `root()`, `untrack()`, `show()`, `indexes()` | No | No |
+| Reactive | `effect()`, `derive()` | Yes | Yes |
+
+The rules that govern them:
+
+- A scope must be created within another scope (except `root()`).
+- A reactive scope cannot be created directly inside another reactive scope — only inside a stable one.
+- A stable scope can be created inside a reactive scope.
+
+`root()` is the exception to the first rule. It creates the initial stable scope that you destroy manually using the destructor function it returns.
+
+## Using `root()`
+
+Wrap your entire UI setup in a `root()` call. Any effects you create inside it are safe because they have a stable parent scope:
+
+```luau
+local root = vide.root
+local source = vide.source
+local effect = vide.effect
+
+local count = source(0)
+
+local function setup()
+    effect(function()
+        print(count())
+    end)
+end
+
+setup() -- error: effect() tried to create a reactive scope with no stable scope
+
+local destroy = root(setup) -- ok: effect() is called within a stable scope
+
+count(1) -- prints "1"
+count(2) -- prints "2"
+
+destroy()
+
+count(3) -- the effect was destroyed; nothing prints
+```
+
+`root()` returns a `destroy` function. Call it when you want to tear down all the effects and derived sources that were created inside it.
+
+## The reactive graph
+
+The relationship between scopes can be visualised as a reactive graph. For the example above, the graph looks like:
+
+```
+root
+└── count --> effect
+```
+
+When you call `destroy()`, the `root` scope is destroyed and the `effect` scope inside it is destroyed with it. After destruction, `count` still exists but has no dependents — updating it has no effect.
+
+## Reactive components
+
+In practice, you rarely call `root()` and `effect()` yourself for every component. Instead, you use sources and implicit property bindings. But the same scope rules apply. Here is a counter component that uses both patterns:
+
+```luau
+local create = vide.create
+local source = vide.source
+local effect = vide.effect
+
+local function Counter()
+    local count = source(0)
+
+    local instance = create "TextButton" {
+        Activated = function()
+            count(count() + 1)
+        end
+    }
+
+    effect(function()
+        instance.Text = "count: " .. count()
+    end)
+
+    return instance
+end
+```
+
+Each call to `Counter()` creates an independent `count` source and a dedicated effect. When the component's owning scope is destroyed, the effect is destroyed automatically.
+
+## Passing sources between components
+
+Sources can be created inside a component (local state) or passed in from outside (shared state). There are no restrictions — as long as the effect that uses the source is created within a stable scope:
+
+```luau
+local function CountDisplay(props: { count: () -> number })
+    local count = props.count
+
+    local instance = create "TextLabel" {}
+
+    effect(function()
+        instance.Text = "count: " .. count()
+    end)
+
+    return instance
+end
+
+local count = source(0)
+
+CountDisplay {
+    count = count
+}
+
+count(1) -- the CountDisplay component will update to display this count
+```
+
+<Tip>
+  In a real Roblox project, you typically have one top-level `root()` call that mounts your entire UI tree. Any effect created anywhere inside it is automatically owned by that root and will be destroyed when you call its destructor.
+</Tip>
+
+<Warning>
+  Never call `effect()` or `derive()` at the top level of a module outside a `root()`. Vide will raise an error because there is no owning stable scope to register the reactive scope under.
+</Warning>
+
+## Mounting UI with `mount()`
+
+For the common case of attaching a component tree to an existing instance, Vide provides `mount()`. It wraps `root()` and parents the returned instance to the target automatically:
+
+```luau
+local function App()
+    return create "ScreenGui" {
+        create "TextLabel" { Text = "Hello" }
+    }
+end
+
+local destroy = mount(App, game.Players.LocalPlayer.PlayerGui)
+-- Call destroy() to tear down the UI and all reactive state inside it
+```
+
+`mount()` returns a destructor just like `root()`. Call it to destroy the component and all scopes created inside it.
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Cleanup" icon="trash" href="/guides/cleanup">
+    Queue teardown callbacks that run when a scope is destroyed or re-runs.
+  </Card>
+  <Card title="Dynamic UI" icon="layer-group" href="/guides/dynamic-ui">
+    Create and destroy UI subtrees reactively using show(), switch(), and indexes().
+  </Card>
+</CardGroup>

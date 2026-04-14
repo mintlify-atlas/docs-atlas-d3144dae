@@ -1,0 +1,210 @@
+---
+title: "Element creation: create, mount, action, changed"
+description: "API reference for Vide's creation functions: create, mount, action, changed, and apply. Build reactive Roblox instances and attach component trees to the scene."
+---
+
+Vide's creation API provides the primitives for building and attaching Roblox instances. `create` constructs an instance and applies a property table in a single call, where property values can be static or driven by reactive sources. `mount` connects a component tree to an existing instance and returns a destructor for cleanup. `action` and `changed` let you run imperative code against an instance at creation time.
+
+## create
+
+Creates a new Roblox instance and applies a table of properties to it.
+
+**Type**
+
+```luau
+function create(class: string): (Properties) -> Instance
+function create(instance: Instance): (Properties) -> Instance
+
+type Properties = Map<string | number, unknown>
+```
+
+<ParamField path="class" type="string | Instance">
+  A class name string, such as `"TextButton"`, or an existing `Instance` to clone.
+</ParamField>
+
+**Details**
+
+When passed a `string`, a new instance of that class is created. When passed an `Instance`, a clone of that instance is created. Either way, `create` returns a second function that accepts a property table and applies it to the new instance.
+
+**Property-setting rules**
+
+- String key + function value, where the property is an event — connects the function as a callback (deferred until after all non-event properties are set).
+- String key + function value, where the property is not an event — creates a reactive effect that updates the property whenever the function's reactive dependencies change.
+- String key + non-function value — sets the property directly to that value. The special key `"Parent"` is deferred and applied last.
+- Number key + `Action` table — runs the action callback against the instance (after properties and events are applied).
+- Number key + table value (non-action) — recurses into the table and applies the same rules.
+- Number key + function value — creates a reactive effect that updates children dynamically.
+- Number key + Instance value — sets that instance as a child by assigning its `Parent`.
+
+**Example**
+
+```luau
+local frame = create "TextButton" {
+    Name = "Button",
+    Size = UDim2.fromOffset(200, 160),
+
+    Activated = function()
+        print "clicked"
+    end,
+
+    create "UICorner" {}
+}
+```
+
+---
+
+## action
+
+Creates an `Action` object that can be passed to `create` to run custom imperative logic on a new instance.
+
+**Type**
+
+```luau
+function action(fn: (Instance) -> (), priority: number?): Action
+```
+
+<ParamField path="fn" type="(Instance) -> ()">
+  A function that receives the newly created instance and can perform any imperative setup on it.
+</ParamField>
+
+<ParamField path="priority" type="number">
+  Optional execution order among multiple actions. Lower values run first. Defaults to `1`.
+</ParamField>
+
+**Details**
+
+When passed as a numeric-keyed entry in a `create` property table, the action's function is called with the instance as its only argument. Actions run **after** all properties are set and all events are connected, but **before** the `Parent` property is applied. Use `priority` to control the order when multiple actions are applied to the same instance.
+
+**Example**
+
+The built-in `changed` function is implemented using `action`:
+
+```luau
+local function changed(property: string, fn: (new: unknown) -> ())
+    return action(function(instance)
+        local cn = instance:GetPropertyChangedSignal(property):Connect(function()
+            fn(instance[property])
+        end)
+
+        -- disconnect on scope destruction to allow gc of instance
+        cleanup(function()
+            cn:Disconnect()
+        end)
+    end)
+end
+
+local output = source ""
+
+create "TextBox" {
+    -- updates the output source whenever the Text property changes
+    changed("Text", output)
+}
+```
+
+---
+
+## changed
+
+A built-in wrapper around `action` that listens for property changes on an instance.
+
+**Type**
+
+```luau
+function changed(property: string, fn: (unknown) -> ()): Action
+```
+
+<ParamField path="property" type="string">
+  The name of the instance property to watch.
+</ParamField>
+
+<ParamField path="fn" type="(unknown) -> ()">
+  Called immediately with the current value, and again whenever the property changes. Receives the updated property value as its argument.
+</ParamField>
+
+**Details**
+
+`changed` returns an `Action` with priority `1`. Pass it as a numeric-keyed value inside a `create` property table. The callback fires once immediately and then on every subsequent property change. The connection is automatically disconnected when the containing scope is destroyed.
+
+---
+
+## mount
+
+Runs a component function in a new stable scope and optionally parents its result to a target instance.
+
+**Type**
+
+```luau
+function mount<T>(component: () -> T, target: Instance?): () -> ()
+```
+
+<ParamField path="component" type="() -> T">
+  A function that returns an instance or table of instances. Runs inside a stable scope so all reactive state created within it is tracked and cleaned up together.
+</ParamField>
+
+<ParamField path="target" type="Instance">
+  An optional existing instance to parent the component result to. The result is applied using the same rules as `create`.
+</ParamField>
+
+**Details**
+
+`mount` is a convenience wrapper around `root` for the common case of attaching a component tree to an existing instance such as `game.StarterGui`. It returns a destructor; calling the destructor destroys the stable scope and removes any cleanup callbacks registered within it.
+
+**Example**
+
+```luau
+local function App()
+    return create "ScreenGui" {
+        create "TextLabel" { Text = "Vide" }
+    }
+end
+
+local destroy = mount(App, game.StarterGui)
+```
+
+---
+
+## apply
+
+Applies a property table to an existing instance using the same rules as `create`.
+
+**Type**
+
+```luau
+function apply(instance: Instance): (Properties) -> Instance
+```
+
+<ParamField path="instance" type="Instance">
+  An existing Roblox instance to apply properties to.
+</ParamField>
+
+**Details**
+
+Use `apply` when you have an instance that was not created by Vide and you want to bind reactive properties to it. The same property-setting rules from `create` apply. The instance is returned unchanged so calls can be chained.
+
+---
+
+## vide.defaults
+
+A boolean flag that controls whether `create()` applies Vide's opinionated property defaults to certain instance classes.
+
+```luau
+vide.defaults = true -- enabled by default
+```
+
+When enabled, `create()` pre-applies a set of sensible defaults to common UI instance types before your property table is processed. Your explicit property assignments always take precedence. Set to `false` to disable this behaviour and start from Roblox's raw instance defaults.
+
+Instances with defaults applied include `Frame`, `TextLabel`, `TextButton`, `TextBox`, `ImageLabel`, `ImageButton`, `ScreenGui`, `ScrollingFrame`, `UIListLayout`, `UIGridLayout`, and others. For example, `Frame` defaults include `BorderSizePixel = 0` and a white background color.
+
+---
+
+<CardGroup cols={3}>
+  <Card title="Reactivity core" icon="bolt" href="/api/reactivity-core">
+    root, source, effect, and derive.
+  </Card>
+  <Card title="Dynamic scopes" icon="repeat" href="/api/reactivity-dynamic">
+    show, switch, indexes, and values.
+  </Card>
+  <Card title="Reactive graph" icon="diagram-project" href="/concepts/reactive-graph">
+    How scopes, sources, and effects connect.
+  </Card>
+</CardGroup>

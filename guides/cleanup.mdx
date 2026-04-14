@@ -1,0 +1,142 @@
+---
+title: "Cleanup: Managing Side Effects and Memory in Vide"
+description: "Use Vide's cleanup() to queue teardown callbacks that run when a reactive scope reruns or a stable scope is destroyed, preventing memory leaks."
+---
+
+Reactive systems create side effects — connections, threads, external state — that need to be torn down when they are no longer needed. Vide's `cleanup()` function gives you a hook to register teardown logic that runs automatically at the right time, without you having to track or call it manually.
+
+## How `cleanup()` works
+
+Call `cleanup()` inside any scope — stable or reactive — and pass a callback. Vide will call that callback:
+
+- When a **reactive scope** (effect or derived source) reruns, before running again.
+- When a **stable scope** (root or dynamic scope) is destroyed.
+
+This means cleanup callbacks run exactly once for each "cycle" of the scope that registered them.
+
+```luau
+local root = vide.root
+local source = vide.source
+local effect = vide.effect
+local cleanup = vide.cleanup
+
+local count = source(0)
+
+local destroy = root(function()
+    effect(function()
+        local x = count()
+        cleanup(function() print(x) end)
+    end)
+
+    cleanup(function() print "root destroyed" end)
+end)
+
+count(1) -- prints "0"
+count(2) -- prints "1"
+destroy() -- prints "2" and "root destroyed"
+```
+
+<Steps>
+  <Step title="Effect runs for the first time">
+    `count()` returns `0`. The cleanup `function() print(x) end` (where `x = 0`) is registered.
+  </Step>
+  <Step title="count is set to 1">
+    The effect's previous cleanup runs, printing `"0"`. The effect reruns, `x = 1`, and a new cleanup is registered.
+  </Step>
+  <Step title="count is set to 2">
+    The cleanup from the previous run prints `"1"`. The effect reruns, `x = 2`, and a new cleanup is registered.
+  </Step>
+  <Step title="destroy() is called">
+    The root scope is destroyed. The effect scope is destroyed inside it, running its last registered cleanup and printing `"2"`. The root's own cleanup then runs, printing `"root destroyed"`.
+  </Step>
+</Steps>
+
+## What you can pass to `cleanup()`
+
+`cleanup()` accepts several types in addition to plain callbacks:
+
+| Value | Teardown action |
+|-------|-----------------|
+| `() -> ()` | Called directly |
+| `RBXScriptConnection` | `:Disconnect()` is called |
+| `Instance` | `:Destroy()` is called |
+| `thread` | `task.cancel()` is called |
+| Object with `destroy` or `Destroy` | Corresponding method called |
+| Object with `disconnect` or `Disconnect` | Corresponding method called |
+
+This means you can pass a connection directly without wrapping it:
+
+```luau
+local connection = RunService.Heartbeat:Connect(function()
+    -- ...
+end)
+
+cleanup(connection) -- Heartbeat connection is disconnected when the scope is destroyed
+```
+
+## Disconnecting event connections
+
+A common use case is disconnecting a Roblox event connection when a component is destroyed. If you connect a listener that references the instance itself, the instance holds a reference to itself and can never be garbage collected. `cleanup()` breaks this cycle:
+
+```luau
+local action = vide.action
+local cleanup = vide.cleanup
+
+create "TextButton" {
+    action(function(instance)
+        local connection = instance.Activated:Connect(function()
+            print("clicked:", instance.Name)
+        end)
+
+        cleanup(connection)
+    end)
+}
+```
+
+When the scope owning this component is destroyed, `connection` is disconnected, releasing the reference the listener held to `instance`.
+
+<Note>
+  Roblox instances do not need to be explicitly destroyed for their memory to be freed — they only need to be unparented. You do not need to call `cleanup()` just to destroy a child instance that Vide already manages. However, if your code connects an event on an instance that references that same instance, you must disconnect the connection or call `:Destroy()` on the instance to avoid a memory leak.
+</Note>
+
+## Cleanup in stable vs. reactive scopes
+
+<Tabs>
+  <Tab title="Stable scope (root)">
+    Cleanup registered in a `root()` runs exactly once: when the root destructor is called. It is useful for global teardown such as disconnecting service connections or resetting shared state.
+
+    ```luau
+    local destroy = root(function()
+        cleanup(function()
+            print "root destroyed"
+        end)
+    end)
+
+    destroy() -- prints "root destroyed"
+    ```
+  </Tab>
+  <Tab title="Reactive scope (effect)">
+    Cleanup registered in an `effect()` runs before each re-execution and once more when the effect is finally destroyed. Use it to clean up resources created during the previous run.
+
+    ```luau
+    effect(function()
+        local thread = task.delay(5, function()
+            print "delayed task ran"
+        end)
+
+        cleanup(thread) -- cancelled if the effect reruns or is destroyed before 5s
+    end)
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Dynamic UI" icon="layer-group" href="/guides/dynamic-ui">
+    Create and destroy UI subtrees reactively with show(), switch(), and indexes().
+  </Card>
+  <Card title="Actions" icon="wand-magic-sparkles" href="/guides/actions">
+    Run imperative setup code on instances at creation time.
+  </Card>
+</CardGroup>

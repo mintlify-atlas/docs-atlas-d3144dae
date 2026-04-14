@@ -1,0 +1,184 @@
+---
+title: "How Vide's reactive graph connects state and UI"
+description: "Learn how Vide's reactive graph connects sources, derived sources, and effects — and how stable and reactive scopes control their lifetimes and cleanup."
+---
+
+Vide's reactivity model is built around a **reactive graph**: a network of sources, derived sources, and effects that automatically propagates updates. Understanding how scopes fit into this graph is the key to writing efficient, correct Vide UI code.
+
+## Two kinds of scope
+
+Every piece of reactive state or logic in Vide runs inside a *scope*. There are exactly two kinds.
+
+### Stable scopes
+
+Stable scopes do not track sources and never rerun. They exist to own child scopes and manage their lifetimes. The following functions create stable scopes:
+
+| Function | Purpose |
+|---|---|
+| `root()` | Top-level stable scope; returns a destroy function |
+| `untrack()` | Reads sources without tracking them |
+| `show()` | Conditionally renders a component under a new stable scope |
+| `indexes()` | Maps each key of a table source to a stable component scope |
+
+New stable or reactive scopes can be created freely inside a stable scope.
+
+### Reactive scopes
+
+Reactive scopes track which sources are read during their execution and rerun automatically whenever any of those sources change. The following functions create reactive scopes:
+
+| Function | Purpose |
+|---|---|
+| `effect()` | Runs a side-effect when dependencies change |
+| `derive()` | Produces a new cached derived source from existing sources |
+
+<Warning>
+Reactive scopes cannot be created directly inside another reactive scope. A stable scope must separate them. This guard prevents accidental re-rendering of entire UI subtrees.
+</Warning>
+
+## The reactive graph
+
+The combination of sources, derived sources, and effects forms a directed graph. Each node depends on the nodes it reads, and an update to any source propagates forward through the graph.
+
+### Code example
+
+```luau
+local count = source(0)
+
+root(function()
+    local text = derive(function()
+        return "count: " .. count()
+    end)
+
+    effect(function()
+        print(text())
+    end)
+end)
+```
+
+### Resulting graph
+
+```mermaid
+%%{init: {
+    "theme": "base",
+    "themeVariables": {
+        "primaryColor": "#111720",
+        "primaryTextColor": "#fff",
+        "primaryBorderColor": "#111720",
+        "lineColor": "#79B8FF",
+        "tertiaryColor": "#0d131b",
+        "tertiaryBorderColor": "#202530"
+    }
+}}%%
+
+graph LR
+
+subgraph root
+    text --> effect
+end
+
+count --> text
+```
+
+Three observations from this graph:
+
+- `count` is a plain source, so it lives outside all scopes and is never garbage-collected by the reactive system.
+- When `count` updates, `text` reruns first (it is a derived source), then `effect` reruns because it depends on `text`.
+- When the `root` scope is destroyed, both `text` and `effect` are destroyed with it. Future updates to `count` have no effect.
+
+## Scope nesting rules
+
+The rule about reactive scope nesting exists because Vide uses the *running reactive scope* to determine what a newly created reactive scope belongs to. Allowing a reactive scope directly inside another reactive scope would mean child scopes are destroyed and recreated on every rerun of the parent — almost certainly not what you want.
+
+The solution is to insert a stable scope between them using `untrack()`. This is exactly how `show()` is implemented internally:
+
+```luau
+local function show(toggle, component)
+    return derive(function()
+        return if toggle() then untrack(component) else nil
+    end)
+end
+```
+
+The `untrack()` call creates a stable scope inside the reactive `derive` scope. Any reactive scopes created by `component` are therefore children of the stable `untrack` scope, not the `derive` scope, and they survive reruns of `derive`.
+
+The nesting graph looks like this:
+
+```mermaid
+%%{init: {
+    "theme": "base",
+    "themeVariables": {
+        "primaryColor": "#111720",
+        "primaryTextColor": "#fff",
+        "primaryBorderColor": "#444455",
+        "lineColor": "#79B8FF",
+        "tertiaryColor": "#0d131b",
+        "tertiaryBorderColor": "#444455"
+    }
+}}%%
+
+graph
+
+subgraph derive ["derive (reactive)"]
+
+    subgraph untrack ["untrack (stable)"]
+        subgraph effect ["effect (reactive)"]
+
+        end
+    end
+end
+```
+
+## Scope cleanup
+
+When a scope is rerun or destroyed, Vide automatically destroys all child scopes created within it. Any cleanup callbacks registered with `cleanup()` are also called at this point.
+
+```luau
+root(function()
+    local connection = workspace.ChildAdded:Connect(function(child)
+        print(child.Name)
+    end)
+
+    -- runs when the root scope is destroyed
+    cleanup(connection)
+end)
+```
+
+This applies recursively: destroying a `root` destroys every `effect` and `derive` created within it, which in turn destroys their children, and so on down the tree.
+
+<Tip>
+Always register connections, threads, and instances with `cleanup()` inside the scope that creates them. Vide will handle teardown automatically.
+</Tip>
+
+## Concepts summary
+
+<AccordionGroup>
+  <Accordion title="Source">
+    A reactive state container created with `source()`. Stores a single value. Calling it with no arguments reads the value; calling it with a value updates it and notifies dependents.
+  </Accordion>
+  <Accordion title="Derived source">
+    A new source composed from other sources, created with `derive()` or a plain function passed as a property. Its value is cached and only recomputed when its dependencies change.
+  </Accordion>
+  <Accordion title="Effect">
+    A side-effect that reruns whenever its dependencies change. Created with `effect()`. Used for things like printing, updating non-reactive state, or triggering imperative actions.
+  </Accordion>
+  <Accordion title="Stable scope">
+    A scope that does not track sources and never reruns on its own. Created by `root()`, `untrack()`, `show()`, or `indexes()`. Provides a container whose lifetime can be controlled explicitly.
+  </Accordion>
+  <Accordion title="Reactive scope">
+    A scope that tracks which sources are read and reruns when any of them change. Created by `effect()` or `derive()`. Cannot be directly nested inside another reactive scope.
+  </Accordion>
+  <Accordion title="Scope cleanup">
+    When a scope reruns or is destroyed, all child scopes are automatically destroyed and all `cleanup()` callbacks are called. This ensures resources are always released.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Strict mode" icon="shield-check" href="/concepts/strict-mode">
+    Catch reactive graph mistakes early with Vide's built-in development safety checks.
+  </Card>
+  <Card title="TypeScript" icon="code" href="/concepts/typescript">
+    Use Vide with roblox-ts and JSX for a typed, component-based workflow.
+  </Card>
+</CardGroup>

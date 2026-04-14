@@ -1,0 +1,109 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Vide",
+  "projectDescription": "A reactive Luau UI library for Roblox, inspired by SolidJS, with fine-grained reactivity, declarative syntax, and full Luau typechecking support.",
+  "theme": "luma",
+  "primaryColor": "#6366f1",
+  "lightColor": "#818cf8",
+  "darkColor": "#4f46e5",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Crash Course",
+            "pages": [
+              "guides/creation",
+              "guides/components",
+              "guides/reactivity",
+              "guides/effects",
+              "guides/scopes",
+              "guides/dynamic-ui",
+              "guides/cleanup",
+              "guides/actions"
+            ]
+          },
+          {
+            "group": "Concepts",
+            "pages": [
+              "concepts/reactive-graph",
+              "concepts/strict-mode",
+              "concepts/typescript"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Core",
+            "pages": [
+              "api/creation",
+              "api/reactivity-core",
+              "api/reactivity-dynamic"
+            ]
+          },
+          {
+            "group": "Utilities",
+            "pages": [
+              "api/reactivity-utility",
+              "api/animation"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Fine-grained reactivity with sources and effects",
+    "Declarative UI creation with create() function",
+    "Stable and reactive scope system for memory-safe UI",
+    "Dynamic rendering with show(), switch(), indexes(), and values()",
+    "Spring-based animation system",
+    "Context API for state sharing across component trees",
+    "Full Luau and TypeScript (roblox-ts) type safety",
+    "JSX support for roblox-ts users",
+    "Strict mode for development-time safety checks",
+    "Zero-dependency, pure Luau implementation"
+  ],
+  "publicApiSurface": [
+    "root(fn)",
+    "mount(component, target?)",
+    "create(className | instance)",
+    "source(value)",
+    "effect(fn)",
+    "derive(fn)",
+    "show(source, component, fallback?)",
+    "switch(source)(map)",
+    "indexes(source, constructor)",
+    "values(source, constructor)",
+    "cleanup(value)",
+    "untrack(fn)",
+    "read(value)",
+    "batch(fn)",
+    "context(default)",
+    "spring(source, period?, dampingRatio?)",
+    "action(fn, priority?)",
+    "changed(property, fn)",
+    "apply(instance)",
+    "step(dt)",
+    "vide.strict",
+    "vide.defaults",
+    "Fragment",
+    "Show",
+    "Switch / Case",
+    "For",
+    "Index",
+    "Provider"
+  ]
+}

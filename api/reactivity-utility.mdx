@@ -1,0 +1,220 @@
+---
+title: "Reactivity Utilities: cleanup, untrack, batch, context"
+description: "API reference for Vide's utility functions: cleanup, untrack, read, batch, and context. Manage teardown, selective tracking, bulk updates, and shared context."
+---
+
+Vide's reactivity utilities complement the core reactive primitives by giving you fine-grained control over how scopes track sources, when effects fire, and how state flows down a component tree. Use these functions inside reactive and stable scopes to manage teardown logic, avoid unintended subscriptions, optimize bulk updates, and share context without prop drilling.
+
+## cleanup
+
+Queues a callback to run when the enclosing scope reruns or is destroyed.
+
+```luau
+function cleanup(v: Function | Disconnectable | Destroyable | thread)
+
+type Function = () -> ()
+type Destroyable = { destroy: () -> () }
+type Disconnectable = { disconnect: () -> () }
+```
+
+**Details**
+
+Call `cleanup()` inside any reactive or stable scope to register teardown logic. Vide calls the registered callback:
+
+- Before a **reactive scope** (an `effect` or `derive`) reruns.
+- When a **stable scope** (a `root`) is destroyed.
+
+You can pass a plain callback, a `thread` (cancelled via `task.cancel`), or any object with a `destroy` or `disconnect` method.
+
+<ParamField path="v" type="Function | Disconnectable | Destroyable | thread" required>
+  The value to clean up. Callbacks are called directly; threads are cancelled; objects with `destroy` or `disconnect` have the corresponding method called.
+</ParamField>
+
+**Example**
+
+```luau
+local count = source(0)
+
+local destroy = root(function()
+    effect(function()
+        count()
+
+        cleanup(function()
+            print("cleaned")
+        end)
+    end)
+end)
+
+-- nothing printed yet
+count(1) -- prints "cleaned"
+count(2) -- prints "cleaned"
+destroy() -- prints "cleaned"
+```
+
+---
+
+## untrack
+
+Runs a function in a new stable scope, preventing any sources read inside it from being tracked by the enclosing reactive scope.
+
+```luau
+function untrack<T>(source: () -> T): T
+```
+
+**Details**
+
+Use `untrack()` inside a reactive scope when you need to read a source without subscribing to its changes. The function is run immediately and its return value is passed through.
+
+<ParamField path="source" type="() -> T" required>
+  A function whose return value you want to read without tracking. Sources accessed inside this function will not be registered as dependencies of the enclosing scope.
+</ParamField>
+
+**Example**
+
+```luau
+local a = source(0)
+local b = source(0)
+
+local sum = derive(function()
+    return a() + untrack(b)
+end)
+
+print(sum()) -- 0
+b(1) -- untracked, so the derive scope does not rerun
+print(sum()) -- 0
+a(1) -- tracked, so the derive scope reruns
+print(sum()) -- 2
+```
+
+---
+
+## read
+
+Reads a value that is either a plain primitive or a reactive source function.
+
+```luau
+function read<T>(value: T | () -> T): T
+```
+
+**Details**
+
+`read()` is a convenience utility for component props that can be either static values or reactive sources. If the argument is callable, it is called and its return value is returned. Otherwise the argument is returned as-is.
+
+This maps directly to the `Derivable<T>` type in TypeScript: `T | (() => T)`.
+
+<ParamField path="value" type="T | () -> T" required>
+  A static value or a zero-argument function returning a value. If callable, the function is invoked and its result returned.
+</ParamField>
+
+**Example**
+
+```luau
+-- Works for both static and dynamic prop values
+local function Label(props: { text: string | () -> string })
+    return create "TextLabel" {
+        Text = function()
+            return read(props.text)
+        end
+    }
+end
+
+-- Static usage
+Label { text = "Hello" }
+
+-- Dynamic usage
+local greeting = source("Hello")
+Label { text = greeting }
+```
+
+---
+
+## batch
+
+Defers effect triggers until after the provided function completes, grouping multiple source updates into a single flush.
+
+```luau
+function batch(fn: () -> ())
+```
+
+**Details**
+
+When multiple sources that a single effect depends on need to be updated together, calling each one individually would trigger the effect once per update. Wrapping those updates in `batch()` ensures the effect runs only once after all updates are applied.
+
+<ParamField path="fn" type="() -> ()" required>
+  A function containing one or more source updates. Effects that depend on sources updated inside this function will not run until `fn` returns.
+</ParamField>
+
+**Example**
+
+```luau
+local a = source(0)
+local b = source(0)
+
+effect(function()
+    print(a() + b())
+end)
+
+-- prints "0"
+
+batch(function()
+    a(1) -- no print
+    b(2) -- no print
+end)
+
+-- prints "3"
+```
+
+---
+
+## context
+
+Creates a new context for sharing state down the component tree without passing it through every intermediate function.
+
+```luau
+function context<T>(default: T): Context<T>
+
+type Context<T> =
+    () -> T            -- get current value
+    & <U>(T, () -> U) -> U  -- provide a new value for a subtree
+```
+
+**Details**
+
+`context()` returns a context function. Call it with no arguments to read the current context value. Call it with a value and a callback to provide a new value for everything executed inside that callback.
+
+The provided callback runs under a stable scope.
+
+<ParamField path="default" type="T" required>
+  The default value returned when the context is read outside of any provider.
+</ParamField>
+
+**Example**
+
+```luau
+local theme = context("light")
+
+local function Button()
+    print(theme()) -- reads current theme value
+end
+
+root(function()
+    theme("light", function()
+        Button() -- prints "light"
+
+        theme("dark", function()
+            Button() -- prints "dark"
+        end)
+    end)
+end)
+```
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Animation" icon="wand-magic-sparkles" href="/api/animation">
+    Animate UI with spring-based physics — spring() and step().
+  </Card>
+  <Card title="Reactivity core" icon="circle-nodes" href="/api/reactivity-core">
+    Core reactive primitives: source, derive, effect, root, and mount.
+  </Card>
+</CardGroup>

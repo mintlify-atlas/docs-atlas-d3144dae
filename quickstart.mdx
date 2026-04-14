@@ -1,80 +1,127 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quickstart: build a reactive counter in Vide"
+description: "Step-by-step guide to building your first Vide component. Learn how to create a source, bind reactive properties, and mount UI to the screen."
 ---
 
-## Get started in three steps
+This guide walks you through building a reactive counter button — a small but complete Vide component. By the end you will understand the three building blocks of every Vide UI: sources, reactive property bindings, and mounting.
 
-Get your documentation site running locally and make your first customization.
+Before you start, make sure you have [installed Vide](/installation) and can require it from your project.
 
-### Step 1: Set up your local environment
+## Build a counter component
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+<Steps>
+  <Step title="Require Vide">
+    Require Vide and destructure the functions you need. `source` creates reactive state, `create` builds Roblox instances, and `mount` attaches your UI to the screen.
 
-### Step 2: Deploy your changes
+    ```luau
+    local vide = require(path.to.vide)
+    local source = vide.source
+    local create = vide.create
+    local mount = vide.mount
+    ```
+  </Step>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+  <Step title="Create a source">
+    A **source** is a reactive state container. Call it with no arguments to read the current value; call it with an argument to update it. Here, `count` starts at `0`.
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    ```luau
+    local function Counter()
+        local count = source(0)
+    end
+    ```
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    Sources are local to the component function. Each time `Counter` is called, it gets its own independent `count`.
+  </Step>
 
-### Step 3: Go live
+  <Step title="Build the instance with create()">
+    Use `create` to construct a Roblox instance and set its properties. Pass a **function** for any property you want to keep reactive — Vide will re-run that function and update the property automatically whenever the sources it reads change.
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    ```luau
+    local function Counter()
+        local count = source(0)
+
+        return create "TextButton" {
+            Text = function()
+                return "count: " .. count()
+            end,
+
+            Activated = function()
+                count(count() + 1)
+            end
+        }
+    end
+    ```
+
+    The `Text` binding reads `count()`, so it re-evaluates every time `count` is updated. The `Activated` callback increments `count` by 1 on each click.
+
+    <Tip>
+      Only properties wrapped in a function are reactive. A plain value like `Text = "hello"` is set once and never updated.
+    </Tip>
+  </Step>
+
+  <Step title="Mount the component">
+    `mount` creates a root reactive scope and renders your component into a parent instance. It returns a cleanup function that, when called, destroys the UI and all reactive state inside it.
+
+    ```luau
+    local destroy = mount(Counter, game.Players.LocalPlayer.PlayerGui)
+    ```
+
+    Call `destroy()` when you want to remove the UI — for example, when a player leaves or a menu closes.
+  </Step>
+</Steps>
+
+## Complete example
+
+Here is the full counter component ready to drop into a `LocalScript`:
+
+```luau
+local vide = require(path.to.vide)
+local source = vide.source
+local create = vide.create
+local mount = vide.mount
+
+local function Counter()
+    local count = source(0)
+
+    return create "TextButton" {
+        Text = function()
+            return "count: " .. count()
+        end,
+
+        Activated = function()
+            count(count() + 1)
+        end
+    }
+end
+
+local destroy = mount(Counter, game.Players.LocalPlayer.PlayerGui)
+```
+
+Each click calls `count(count() + 1)`, which updates the source. Vide detects that the `Text` binding depends on `count` and immediately re-evaluates it — no manual updates needed.
+
+## Strict mode
+
+Vide includes a strict mode that adds extra runtime checks to catch common mistakes such as creating reactive state outside of a scope. It is recommended during development:
+
+```luau
+vide.strict = true
+```
+
+Set this before calling `mount`. See [Strict mode](/concepts/strict-mode) for a full explanation of what it checks.
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Crash course" icon="book-open" href="/guides/creation">
+    Continue with the full crash course: components, reactivity, effects, scopes, dynamic UI, and cleanup.
+  </Card>
+  <Card title="Concepts" icon="lightbulb" href="/concepts/reactive-graph">
+    Understand how Vide's reactive graph works under the hood.
+  </Card>
+  <Card title="API reference" icon="code" href="/api/creation">
+    Browse the full public API for creation, reactivity, animation, and utilities.
+  </Card>
+  <Card title="TypeScript" icon="brackets-curly" href="/concepts/typescript">
+    Set up JSX and use Vide from roblox-ts with full type safety.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

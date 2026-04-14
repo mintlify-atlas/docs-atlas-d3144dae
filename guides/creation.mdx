@@ -1,0 +1,136 @@
+---
+title: "Creating UI with Vide: Instances and Properties"
+description: "Learn how to create Roblox UI instances using Vide's create() function, set properties, connect events, and nest children declaratively."
+---
+
+Vide's `create()` function is the foundation of every UI you build. It gives you a declarative way to construct Roblox instances, assign properties, connect events, and nest children — all in a single expression, without ever writing `Instance.new` directly.
+
+## The `create()` function
+
+`create()` accepts a class name and returns a constructor function. That constructor takes a property table and returns the new instance.
+
+```luau
+local create = vide.create
+
+local label = create "TextLabel" {
+    Text = "Hello, world!"
+}
+```
+
+Because Luau lets you omit parentheses when calling a function with a string or table literal, you can chain the two calls cleanly. The first call — `create "TextLabel"` — returns a constructor. The second call — `{ ... }` — passes the property table to it.
+
+## Setting properties and connecting events
+
+<Steps>
+  <Step title="String keys set properties">
+    Assign any value to a string key to set that property on the instance.
+
+    ```luau
+    create "Frame" {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromScale(0.4, 0.7),
+    }
+    ```
+  </Step>
+
+  <Step title="Function values connect events">
+    When you assign a function to a string key that matches an event name, Vide connects it automatically.
+
+    ```luau
+    create "TextButton" {
+        Text = "click me",
+
+        Activated = function()
+            print "clicked!"
+        end
+    }
+    ```
+  </Step>
+
+  <Step title="Number keys set children">
+    Any value at a numeric index becomes a child of the instance. Children are parented in the order they appear in the table.
+
+    ```luau
+    create "Frame" {
+        create "UICorner" {},
+        create "UIListLayout" {},
+    }
+    ```
+  </Step>
+</Steps>
+
+## Nesting instances
+
+You can nest `create()` calls inside each other to build a full UI hierarchy in one expression:
+
+```luau
+local create = vide.create
+
+return create "ScreenGui" {
+    create "Frame" {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromScale(0.4, 0.7),
+
+        create "TextLabel" {
+            Text = "hi"
+        },
+
+        create "TextLabel" {
+            Text = "bye"
+        },
+
+        create "TextButton" {
+            Text = "click me",
+
+            Activated = function()
+                print "clicked!"
+            end
+        }
+    }
+}
+```
+
+The resulting hierarchy is `ScreenGui > Frame > [TextLabel, TextLabel, TextButton]`. Each nested `create()` call returns an instance, and that instance is placed at a numeric index in the parent's property table, making it a child.
+
+## Cloning existing instances
+
+`create()` also accepts an existing `Instance` instead of a string class name. It clones that instance and applies the property table to the clone. This is useful when working with pre-built template instances from a Roblox model.
+
+```luau
+local template = script.Parent.MyTemplate -- an existing Instance
+
+local clone = create(template) {
+    Position = UDim2.fromOffset(100, 100),
+}
+```
+
+<Note>
+  Attempting to clone a non-archivable instance will raise an error at runtime.
+</Note>
+
+## Property binding with functions
+
+Any non-event property can be assigned a function instead of a plain value. Vide will call that function and use its return value as the property — and will automatically re-run it whenever a reactive source it reads changes. This is covered in detail in the [Effects](/guides/effects) guide.
+
+```luau
+local count = vide.source(0)
+
+create "TextLabel" {
+    Text = function()
+        return "count: " .. count()
+    end
+}
+```
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Components" icon="puzzle-piece" href="/guides/components">
+    Organise your UI into reusable Luau functions called components.
+  </Card>
+  <Card title="Reactivity" icon="bolt" href="/guides/reactivity">
+    Learn about sources and derived sources — the core of Vide's reactivity.
+  </Card>
+</CardGroup>

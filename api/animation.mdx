@@ -1,0 +1,133 @@
+---
+title: "Animation: spring-based UI transitions in Vide"
+description: "Reference for Vide's animation API — spring() for physically simulated transitions and step() for manual simulation control over period, damping, and impulse."
+---
+
+Vide's animation API lets you drive UI properties with physically simulated spring motion. Instead of tweening from one value to another on a fixed curve, a spring continuously moves toward its target based on period and damping parameters, producing naturally responsive transitions that can react to mid-flight target changes without discontinuities.
+
+## spring
+
+Returns a new animated source whose value continuously moves toward the value of the input source, simulated as a damped harmonic oscillator.
+
+```luau
+function spring<T>(
+    source: () -> T & Animatable,
+    period: number = 1,
+    damping_ratio: number = 1
+): (() -> T, SpringControl<T>)
+
+type Animatable = number | CFrame | Color3 | UDim | UDim2 | Vector2 | Vector3 | Rect
+
+type SpringControl<T> = ({
+    position: T?,
+    velocity: T?,
+    impulse: T?
+}) -> ()
+```
+
+**Details**
+
+`spring()` creates a reactive scope internally to detect when the input source changes, then runs a spring simulation at 120 Hz on `Heartbeat` to animate toward the new target. It returns two values: the animated source (a function you can read or bind to a property) and a `SpringControl` function for directly setting position, velocity, or applying instantaneous impulses.
+
+<Warning>
+  Large `period` or `dampingRatio` values can cause the numerical solver to become unstable and break the spring. Keep values in a reasonable range — periods under 5 seconds and damping ratios under 10 are generally safe.
+</Warning>
+
+<ParamField path="source" type="() -> T & Animatable" required>
+  The reactive source to track. The spring will animate toward its current value whenever it changes. Must return an `Animatable` type.
+</ParamField>
+
+<ParamField path="period" type="number" default="1">
+  Time in seconds it takes for the spring to complete one full oscillation cycle if undamped. A smaller period produces a faster, snappier spring; a larger period produces a slower, lazier one.
+</ParamField>
+
+<ParamField path="dampingRatio" type="number" default="1">
+  Amount of resistance applied to the spring:
+
+  - `> 1` — Overdamped: slowly approaches the target with no overshoot.
+  - `= 1` — Critically damped: reaches the target as fast as possible with no overshoot.
+  - `< 1` — Underdamped: reaches the target with some overshoot and oscillation.
+  - `= 0` — Undamped: never stabilizes; oscillates forever.
+</ParamField>
+
+<Tip>
+  Use the `SpringControl` return value to snap the spring to a position, give it an initial velocity, or apply an impulse mid-animation. This is useful for reacting to user input — for example, applying a small impulse when a button is tapped to give it a physical "kick" feel.
+
+  ```luau
+  local position, control = spring(targetPosition, 0.4, 0.8)
+
+  -- Apply an upward impulse on activation
+  button.Activated:Connect(function()
+      control({ impulse = Vector2.new(0, -50) })
+  end)
+  ```
+</Tip>
+
+**Example**
+
+The following example animates a `Frame`'s position smoothly whenever `targetPos` changes:
+
+```luau
+local create = vide.create
+local source = vide.source
+local spring = vide.spring
+
+local targetPos = source(UDim2.fromScale(0.5, 0.5))
+
+-- Critically damped spring with a 0.4 second period
+local animatedPos, control = spring(targetPos, 0.4, 1)
+
+create "ScreenGui" {
+    create "Frame" {
+        Size = UDim2.fromOffset(100, 100),
+        Position = animatedPos, -- binds the animated value directly
+        AnchorPoint = Vector2.new(0.5, 0.5),
+    }
+}
+
+-- Move the frame; it will glide to the new position
+targetPos(UDim2.fromScale(0.2, 0.8))
+```
+
+---
+
+## step
+
+Manually advances the spring simulation by a given number of seconds, taking over from the default `Heartbeat`-driven solver.
+
+```luau
+function step(dt: number)
+```
+
+**Details**
+
+By default, Vide runs the spring solver at 120 Hz inside `RunService.Heartbeat`. Calling `step(dt)` once disconnects the internal `Heartbeat` listener and gives you full control over when and how fast the simulation advances. Each subsequent call to `step(dt)` advances simulation time by `dt` seconds.
+
+This is useful when you need to synchronize spring updates with a custom render loop, a fixed-timestep update, or a testing harness.
+
+<ParamField path="dt" type="number" required>
+  The number of seconds to advance the spring simulation. After the first call, Vide stops running the solver automatically and you must call `step()` each frame.
+</ParamField>
+
+**Example**
+
+```luau
+local RunService = game:GetService("RunService")
+local step = vide.step
+
+-- Take manual control of the solver and drive it from RenderStepped
+RunService.RenderStepped:Connect(function(dt)
+    step(dt)
+end)
+```
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Reactivity utilities" icon="wrench" href="/api/reactivity-utility">
+    cleanup, untrack, read, batch, and context for fine-grained reactive control.
+  </Card>
+  <Card title="Reactivity core" icon="circle-nodes" href="/api/reactivity-core">
+    Core reactive primitives: source, derive, effect, root, and mount.
+  </Card>
+</CardGroup>

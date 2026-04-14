@@ -1,0 +1,74 @@
+---
+title: "Introduction to Vide: reactive Luau UI for Roblox"
+description: "Vide is a fine-grained reactive Luau UI library for Roblox, inspired by SolidJS. Learn its core design principles and reactive model."
+---
+
+Vide is a reactive Luau library for building UI in Roblox, inspired by [SolidJS](https://www.solidjs.com/). It gives you fine-grained reactivity through **sources** and **effects** — state is tracked automatically, and only the parts of your UI that depend on changed data will update.
+
+## Design principles
+
+Vide is built around four core principles that make UI code easier to write and maintain:
+
+**Syntax minimal** — The API is small and stays out of your way. You describe what your UI looks like; Vide handles keeping it in sync with your data.
+
+**Data oriented** — UI is driven by data. Sources hold state, and anything that reads a source will automatically update when that source changes.
+
+**Typechecking compatible** — Vide is fully Luau-typecheckable. Every public API has accurate type annotations so you catch mistakes before runtime.
+
+**Instance independent** — Vide is not tied to Roblox instances. The reactive model works for any kind of stateful logic, not just UI properties.
+
+## The reactive model
+
+Vide's reactivity is built on three concepts:
+
+- **Sources** — mutable state containers. Call a source with no arguments to read its value; call it with an argument to update it.
+- **Effects** — functions that run automatically whenever a source they depend on changes. Reactive property bindings in `create()` are driven by effects.
+- **Scopes** — the lifetime container for effects and cleanup. When a scope is destroyed, all effects and instances created inside it are cleaned up. `mount()` creates a root scope; `root()` creates one manually.
+
+This model means you never manually subscribe or unsubscribe from state — the reactive graph handles it for you.
+
+## Language support
+
+Vide supports both Luau and TypeScript via roblox-ts. TypeScript users get full JSX support with typed component props. See [TypeScript](/concepts/typescript) for configuration details.
+
+## A simple counter
+
+The example below shows the core Vide pattern: a `source` holds the count, a reactive property binding reads it, and an event handler updates it.
+
+```luau
+local create = vide.create
+local source = vide.source
+
+local function Counter()
+    local count = source(0)
+
+    return create "TextButton" {
+        Text = function()
+            return "count: " .. count()
+        end,
+
+        Activated = function()
+            count(count() + 1)
+        end
+    }
+end
+```
+
+When `count` changes, only the `Text` property re-evaluates. No virtual DOM, no diffing — just precise reactive updates to exactly the properties that depend on the changed data.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Add Vide to your project using Wally, pesde, or npm for roblox-ts.
+  </Card>
+  <Card title="Quickstart" icon="bolt" href="/quickstart">
+    Build your first reactive counter component with a step-by-step walkthrough.
+  </Card>
+  <Card title="Crash course" icon="book-open" href="/guides/creation">
+    Work through the full crash course to learn Vide from first principles.
+  </Card>
+  <Card title="Concepts" icon="lightbulb" href="/concepts/reactive-graph">
+    Understand the reactive graph, strict mode, and advanced patterns.
+  </Card>
+</CardGroup>

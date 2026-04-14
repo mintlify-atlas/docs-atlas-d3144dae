@@ -1,0 +1,153 @@
+---
+title: "Reactivity in Vide: Sources and Derived Sources"
+description: "Understand how Vide's source() and derive() primitives store and propagate state, and how to compose reactive values without redundant recomputation."
+---
+
+Reactivity in Vide is built on a single idea: a **source** is an object that stores a value and notifies dependents when that value changes. Everything else — effects, property bindings, dynamic UI — is built on top of sources. Once you understand how sources work, the rest of Vide follows naturally.
+
+## Creating a source
+
+Use `source()` to create a reactive value. Pass an initial value as the argument:
+
+```luau
+local source = vide.source
+
+local count = source(0)
+```
+
+`count` is now a function. Call it with no arguments to read the current value, or call it with a new value to update it:
+
+```luau
+count(count() + 1) -- increment count by 1
+```
+
+<Note>
+  If you set a source to the same value it already holds (for non-table primitives), Vide skips notifying dependents entirely. This prevents unnecessary work.
+</Note>
+
+## Reading and writing
+
+The same function handles both reads and writes:
+
+| Call | Effect |
+|------|--------|
+| `count()` | Returns the current value |
+| `count(10)` | Sets the value to `10` and notifies dependents |
+
+This symmetry keeps the API small and the call sites readable.
+
+## Deriving values with plain functions
+
+The simplest way to derive a value from a source is to wrap it in a plain Luau function:
+
+```luau
+local count = source(0)
+
+local text = function()
+    return "count: " .. tostring(count())
+end
+
+print(text()) -- "count: 0"
+count(1)
+print(text()) -- "count: 1"
+```
+
+Every time you call `text()`, it reads `count()` fresh. This is sufficient for many cases, but it has a cost: if multiple effects use `text()`, it runs once per effect per update.
+
+## Deriving with `derive()`
+
+When a derived value is expensive to compute, or when multiple effects depend on it, use `derive()`. It runs the computation in a reactive scope and caches the result. All readers share the same cached value until the underlying source changes:
+
+<Tabs>
+  <Tab title="With derive()">
+    ```luau
+    local source = vide.source
+    local effect = vide.effect
+    local derive = vide.derive
+
+    local count = source(0)
+
+    local text = derive(function()
+        print "ran"
+        return "count: " .. tostring(count())
+    end)
+
+    effect(function() text() end)
+    effect(function() text() end)
+
+    count(1) -- prints "ran" x1
+    ```
+  </Tab>
+  <Tab title="Without derive()">
+    ```luau
+    local source = vide.source
+    local effect = vide.effect
+
+    local count = source(0)
+
+    local text = function()
+        print "ran"
+        return "count: " .. tostring(count())
+    end
+
+    effect(function() text() end)
+    effect(function() text() end)
+
+    count(1) -- prints "ran" x2
+    ```
+  </Tab>
+</Tabs>
+
+With `derive()`, the computation runs once per source update regardless of how many effects read it. Without it, the computation runs once per dependent effect.
+
+## The reactive graph
+
+When you use `derive()`, you create a node in Vide's reactive graph. The graph for the `derive()` example above looks like this:
+
+```
+count --> text --> effect1
+                -> effect2
+```
+
+An update to `count` triggers `text` to recompute. If the new value differs from the cached value, `text` then triggers both effects. If the value is the same, neither effect runs.
+
+<Tip>
+  Always prefer `derive()` over updating one source from an effect. Using an effect to write to another source can accidentally create cycles in the reactive graph.
+</Tip>
+
+## Scope requirement
+
+`derive()` creates a reactive scope internally, so it must be called within a stable scope — just like `effect()`. If you call it at the top level of a module without a `root()`, Vide will raise an error. See the [Scopes](/guides/scopes) guide for details.
+
+## Passing sources as props
+
+Sources are plain functions, so they can be passed as component props. A component that accepts a source as a prop can read it reactively, and the parent decides when and how to update it:
+
+```luau
+local function CountDisplay(props: { count: () -> number })
+    local count = props.count
+
+    return create "TextLabel" {
+        Text = function()
+            return "count: " .. count()
+        end
+    }
+end
+
+local count = source(0)
+
+CountDisplay { count = count }
+
+count(1) -- CountDisplay updates automatically
+```
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Effects" icon="wand-magic-sparkles" href="/guides/effects">
+    Run code automatically whenever a source you depend on changes.
+  </Card>
+  <Card title="Scopes" icon="brackets-curly" href="/guides/scopes">
+    Understand stable and reactive scopes, and how root() manages lifetimes.
+  </Card>
+</CardGroup>

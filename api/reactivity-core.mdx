@@ -1,0 +1,190 @@
+---
+title: "Reactivity core: root, source, effect, derive"
+description: "API reference for Vide's core reactive primitives: root, source, effect, and derive. Create scopes, store state, run side-effects, and cache derived values."
+---
+
+Vide's reactivity model is built on four primitives. `source` holds a piece of mutable state. `effect` runs a side-effect whenever that state changes. `derive` computes and caches a value from one or more sources. `root` creates a stable container that owns all reactive state created within it and provides a single destructor for cleanup.
+
+## Stable and reactive scopes
+
+All Vide code runs in one of two scopes.
+
+A **stable scope** never reruns. It exists to own child scopes and manage their lifetimes. When a stable scope is destroyed, every scope created within it is also destroyed. `root`, `mount`, `show`, and `indexes` all create stable scopes.
+
+A **reactive scope** tracks which sources are read during its execution and reruns automatically whenever any of those sources update. `effect` and `derive` create reactive scopes. Reactive scopes cannot be created directly inside another reactive scope — a stable scope must separate them.
+
+<Warning>
+  Yielding is not allowed inside any stable or reactive scope. Strict mode will detect and report yielding violations at development time.
+</Warning>
+
+---
+
+## root
+
+Creates a new stable scope and returns a destructor along with any values the callback returns.
+
+**Type**
+
+```luau
+function root<T...>(fn: (Destructor) -> T...): (Destructor, T...)
+
+type Destructor = () -> ()
+```
+
+<ParamField path="fn" type="(Destructor) -> T...">
+  A function to run inside the new stable scope. Receives a destructor as its first argument, which can be stored and called later to tear down the scope from within. Returns any values that `root` should pass back to the caller.
+</ParamField>
+
+**Details**
+
+Call the destructor returned by `root` to destroy the stable scope and all reactive state created within it. Any `cleanup` callbacks registered inside the scope are called at that point.
+
+---
+
+## source
+
+Creates a reactive state container.
+
+**Type**
+
+```luau
+function source<T>(value: T): Source<T>
+
+type Source<T> =
+    () -> T    -- get
+    & (T) -> () -- set
+```
+
+<ParamField path="value" type="T">
+  The initial value of the source.
+</ParamField>
+
+**Details**
+
+Call the returned source with no argument to read its current value. Call it with an argument to update the value. Updating a source notifies all reactive scopes that read from it, causing them to rerun.
+
+**Example**
+
+```luau
+local count = source(0)
+print(count()) -- 0
+count(count() + 1)
+print(count()) -- 1
+```
+
+---
+
+## effect
+
+Runs a function in a new reactive scope. The function reruns whenever a source it reads changes.
+
+**Type**
+
+```luau
+function effect(fn: () -> ())
+```
+
+<ParamField path="fn" type="() -> ()">
+  The side-effect to run. Executed once immediately, then again each time any source read inside it updates.
+</ParamField>
+
+**Details**
+
+`effect` runs inside a stable scope. The reactive scope it creates is destroyed and recreated on each rerun, so any child scopes or cleanup callbacks registered inside `fn` are also properly torn down between runs.
+
+**Example**
+
+```luau
+local count = source(1)
+
+effect(function()
+    print(count())
+end)
+
+-- prints 1
+
+count(2)
+
+-- prints 2
+```
+
+---
+
+## derive
+
+Runs a function in a new reactive scope to compute a cached derived value.
+
+**Type**
+
+```luau
+function derive<T>(fn: () -> T): () -> T
+```
+
+<ParamField path="fn" type="() -> T">
+  A pure function that computes a value from one or more sources. Reruns when any source it reads changes, and caches the result until then.
+</ParamField>
+
+**Details**
+
+`derive` returns a read-only source. Reading that source returns the last cached result; the underlying function only reruns when its dependencies change. Use `derive` instead of a plain function when the computed value will be read multiple times between updates, because `derive` avoids recomputing the value on each read.
+
+**Example**
+
+```luau
+local count = source(0)
+local text = derive(function() return `count: {count()}` end)
+
+print(text()) -- "count: 0"
+
+count(1)
+
+print(text()) -- "count: 1"
+```
+
+The difference between a plain function and a derived source becomes visible when the value is read multiple times:
+
+<CodeGroup>
+
+```luau Pure function
+local count = source(0)
+
+local text = function()
+    print "ran"
+    return `count: {count()}`
+end
+
+count(1)
+print(text()) -- prints "ran" followed by "count: 1"
+print(text()) -- prints "ran" followed by "count: 1"
+```
+
+```luau Derived source
+local count = source(0)
+
+local text = derive(function()
+    print "ran"
+    return `count: {count()}`
+end)
+
+count(1) -- prints "ran"
+print(text()) -- prints "count: 1"
+print(text()) -- prints "count: 1"
+```
+
+</CodeGroup>
+
+With a plain function, `"ran"` is printed on every read. With `derive`, it is printed only once when `count` updates, and subsequent reads return the cached result.
+
+---
+
+<CardGroup cols={3}>
+  <Card title="Element creation" icon="plus" href="/api/creation">
+    create, mount, action, and changed.
+  </Card>
+  <Card title="Dynamic scopes" icon="repeat" href="/api/reactivity-dynamic">
+    show, switch, indexes, and values.
+  </Card>
+  <Card title="Reactive graph" icon="diagram-project" href="/concepts/reactive-graph">
+    How scopes, sources, and effects connect.
+  </Card>
+</CardGroup>
